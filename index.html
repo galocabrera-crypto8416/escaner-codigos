@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Escáner de códigos</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --txt:#1d2530; --muted:#5b6675; --accent:#1565c0; --ok:#2e7d32; --err:#c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#111418; --card:#1c2128; --txt:#e8ecf1; --muted:#9aa6b2; --accent:#64b5f6; }
+  }
+  :root[data-theme="dark"] { --bg:#111418; --card:#1c2128; --txt:#e8ecf1; --muted:#9aa6b2; --accent:#64b5f6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.3rem; margin:8px 0 12px; }
+  .card { background:var(--card); border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  video { width:100%; border-radius:10px; background:#000; aspect-ratio:4/3; object-fit:cover; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:10px 0 4px; }
+  input, select, textarea { width:100%; font-size:1rem; padding:10px; border:1px solid #9aa6b2; border-radius:8px; background:var(--card); color:var(--txt); }
+  textarea { min-height:60px; resize:vertical; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  button { width:100%; font-size:1.05rem; padding:12px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-weight:600; margin-top:12px; }
+  button.sec { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  #msg { margin-top:10px; font-size:.95rem; min-height:1.2em; }
+  .ok { color:var(--ok); } .err { color:var(--err); }
+  .hint { font-size:.8rem; color:var(--muted); margin-top:6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Escáner de códigos</h1>
+
+  <div class="card">
+    <video id="cam" playsinline muted></video>
+    <button id="btnCam" class="sec" type="button">Iniciar cámara</button>
+    <div class="hint">Acepte el permiso de cámara. Compatible con EAN-13 y Code 128.</div>
+  </div>
+
+  <form id="f" class="card" autocomplete="off">
+    <label for="codigo">Código leído</label>
+    <input id="codigo" name="codigo" inputmode="numeric" placeholder="Escanee o escriba el código">
+
+    <div class="row">
+      <div>
+        <label for="tipo">Tipo</label>
+        <select id="tipo" name="tipo">
+          <option value="Bodega">Bodega</option>
+          <option value="Medidor">Medidor</option>
+        </select>
+      </div>
+      <div>
+        <label for="cantidad" id="lblCant">Cantidad</label>
+        <input id="cantidad" name="cantidad" type="number" step="any" inputmode="decimal" value="1">
+      </div>
+    </div>
+
+    <label for="formato">Formato</label>
+    <input id="formato" name="formato" placeholder="EAN-13, Code 128 o manual">
+
+    <label for="usuario">Usuario</label>
+    <input id="usuario" name="usuario" placeholder="Su nombre">
+
+    <label for="notas">Notas</label>
+    <textarea id="notas" name="notas"></textarea>
+
+    <button id="btnSave" type="submit">Guardar</button>
+    <div id="msg"></div>
+  </form>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+  const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbxczSoc4_Zv2bb3GYQ-jO4x73CyohmhZu0Z9EoabnXluj0a8WbDA4m__sm5b0ig_bXSsw/exec";
+  const TOKEN = "ESC-7fQ3kV9xLr2mP8sW4tB6nZ1d";
+  const HOJA = "Escaneos";
+
+  const $ = (id) => document.getElementById(id);
+  const msg = (txt, cls) => { $("msg").textContent = txt; $("msg").className = cls || ""; };
+
+  function ajustarEtiqueta() {
+    $("lblCant").textContent = $("tipo").value === "Medidor" ? "Lectura" : "Cantidad";
+  }
+  $("tipo").addEventListener("change", ajustarEtiqueta);
+  ajustarEtiqueta();
+
+  let reader = null;
+  let camActiva = false;
+  $("btnCam").addEventListener("click", async () => {
+    if (camActiva) { reader.reset(); camActiva = false; $("btnCam").textContent = "Iniciar cámara"; return; }
+    try {
+      const hints = new Map();
+      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.CODE_128]);
+      reader = new ZXing.BrowserMultiFormatReader(hints);
+      camActiva = true;
+      $("btnCam").textContent = "Detener cámara";
+      await reader.decodeFromVideoDevice(undefined, $("cam"), (result) => {
+        if (result) {
+          $("codigo").value = result.getText();
+          $("formato").value = String(result.getBarcodeFormat()).replace("_", " ").replace("EAN 13", "EAN-13");
+          if (navigator.vibrate) navigator.vibrate(120);
+          msg("Código leído: " + result.getText(), "ok");
+        }
+      });
+    } catch (e) {
+      camActiva = false;
+      $("btnCam").textContent = "Iniciar cámara";
+      msg("No se pudo abrir la cámara. Revise el permiso o escriba el código a mano.", "err");
+    }
+  });
+
+  $("f").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const datos = {
+      token: TOKEN,
+      hoja: HOJA,
+      fecha: new Date().toISOString(),
+      tipo: $("tipo").value,
+      codigo: $("codigo").value.trim(),
+      formato: $("formato").value.trim(),
+      cantidad: $("cantidad").value,
+      usuario: $("usuario").value.trim(),
+      notas: $("notas").value.trim()
+    };
+    if (!datos.codigo) { msg("Falta el código.", "err"); return; }
+    $("btnSave").disabled = true;
+    msg("Guardando…");
+    try {
+      const r = await fetch(URL_SCRIPT, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(datos)
+      });
+      const j = await r.json();
+      if (j.ok) {
+        msg("Guardado en la hoja.", "ok");
+        $("codigo").value = ""; $("formato").value = ""; $("notas").value = "";
+      } else {
+        msg("Error: " + (j.error || "no se guardó"), "err");
+      }
+    } catch (e) {
+      msg("No se pudo enviar. Revise la conexión.", "err");
+    } finally {
+      $("btnSave").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
